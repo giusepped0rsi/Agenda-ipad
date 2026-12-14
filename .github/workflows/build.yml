@@ -1,0 +1,53 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versione Xcode
+        run: xcodebuild -version
+
+      - name: Genera progetto Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compila (senza firma)
+        run: |
+          xcodebuild -project AgendaIPad.xcodeproj -target AgendaIPad \
+            -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Crea IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/AgendaIPad.app Payload/
+          zip -qry AgendaIPad.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgendaIPad
+          path: AgendaIPad.ipa
+
+      - name: Pubblica in Releases (latest)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest AgendaIPad.ipa \
+            --title "Agenda – build ${{ github.run_number }}" \
+            --notes "Build automatica dal commit ${{ github.sha }}. Scarica AgendaIPad.ipa e installala con SideStore."
